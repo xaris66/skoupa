@@ -3,6 +3,9 @@ on:
   push:
     branches: [pdf-provoli]
   workflow_dispatch:
+concurrency:
+  group: pdf-provoli
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -51,12 +54,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk PDF-Provoli.apk
-          gh release create "v1.0.${{ github.run_number }}" PDF-Provoli.apk --title "PDF Προβολή 1.0.${{ github.run_number }}" --notes "BUILD OK" --latest=false
+          gh release create "pdf-provoli-${{ github.run_number }}" PDF-Provoli.apk --title "PDF Προβολή 1.0.${{ github.run_number }}" --notes "BUILD OK" --latest=false
       - name: Report failure
         if: steps.build.outputs.rc != '0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           { echo "BUILD FAILED"; echo '```'; grep -E "error|Error|FAILED|What went wrong" -A4 build.log | head -120; echo '```'; } > notes.md
-          gh release create "fail-${{ github.run_number }}" --prerelease --title "Αποτυχία ${{ github.run_number }}" --notes-file notes.md
+          gh release create "pdf-provoli-fail-${{ github.run_number }}" --prerelease --title "Αποτυχία ${{ github.run_number }}" --notes-file notes.md
           exit 1
