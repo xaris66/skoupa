@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1b33">
+<title>Γέφυρα</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<style>
+  :root { --bar:#0f1b33; --bg:#151c2c; --card:#1f2840; --acc:#2f7bff; --red:#e63946; --txt:#fff; --mut:#9aa6bf; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  .hide { display:none !important; }
+  /* login */
+  #login { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:24px; text-align:center; }
+  #login h1 { margin:0; font-size:28px; } #login p { margin:0; color:var(--mut); max-width:320px; line-height:1.5; }
+  #pin { font-size:28px; letter-spacing:10px; text-align:center; width:240px; padding:14px; border-radius:14px; border:2px solid #34405e; background:var(--card); color:#fff; outline:none; }
+  #pin:focus { border-color:var(--acc); }
+  .btn { background:var(--acc); border:0; border-radius:14px; padding:14px 26px; font-size:17px; font-weight:600; }
+  #loginErr { color:#ff8a93; min-height:20px; }
+  /* app */
+  header { position:sticky; top:0; z-index:5; background:var(--bar); padding:10px 10px 8px; box-shadow:0 2px 8px #0006; }
+  .top { display:flex; align-items:center; gap:8px; }
+  .top b { flex:1; font-size:18px; }
+  .ib { background:transparent; border:0; font-size:20px; width:42px; height:42px; border-radius:10px; }
+  .ib:active { background:#ffffff1f; }
+  #places { display:flex; gap:8px; overflow-x:auto; padding:8px 0 4px; scrollbar-width:none; }
+  #places::-webkit-scrollbar { display:none; }
+  .chip { flex:none; background:var(--card); border:1px solid #2e3a57; border-radius:20px; padding:8px 12px; font-size:14px; white-space:nowrap; }
+  .chip.on { background:var(--acc); border-color:var(--acc); }
+  #crumb { font-size:13px; color:var(--mut); padding:4px 2px 0; white-space:nowrap; overflow-x:auto; scrollbar-width:none; }
+  #crumb span { cursor:pointer; } #crumb span:last-child { color:#fff; }
+  #list { padding:6px 0 120px; }
+  .row { display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid #222c45; }
+  .row:active { background:#ffffff0d; }
+  .ico { width:44px; height:44px; flex:none; border-radius:10px; background:var(--card); display:flex; align-items:center; justify-content:center; font-size:22px; overflow:hidden; }
+  .ico img { width:100%; height:100%; object-fit:cover; }
+  .meta { flex:1; min-width:0; } .nm { font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sub { font-size:12px; color:var(--mut); margin-top:2px; }
+  .more { background:transparent; border:0; font-size:22px; width:40px; height:40px; border-radius:10px; color:var(--mut); }
+  .empty { text-align:center; color:var(--mut); padding:40px 20px; }
+  /* bottom actions */
+  #fab { position:fixed; left:0; right:0; bottom:0; display:flex; gap:10px; padding:12px 12px calc(12px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, var(--bg) 35%); }
+  #fab button { flex:1; border:0; border-radius:14px; padding:15px 10px; font-size:16px; font-weight:600; background:var(--card); }
+  #fab .main { background:var(--acc); }
+  /* sheets */
+  .shade { position:fixed; inset:0; background:#000a; z-index:20; display:flex; align-items:flex-end; }
+  .sheet { background:#1a2236; width:100%; border-radius:18px 18px 0 0; padding:16px 14px calc(16px + env(safe-area-inset-bottom)); }
+  .sheet h3 { margin:0 0 10px; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sheet button.opt { display:block; width:100%; text-align:left; background:transparent; border:0; padding:14px 8px; font-size:16px; border-radius:10px; }
+  .sheet button.opt:active { background:#ffffff14; } .sheet .danger { color:#ff8a93; }
+  .sheet input { width:100%; font-size:17px; padding:12px; border-radius:12px; border:2px solid #34405e; background:var(--card); color:#fff; margin:6px 0 12px; outline:none; }
+  .row2 { display:flex; gap:10px; } .row2 button { flex:1; }
+  .ghost { background:var(--card); border:0; border-radius:14px; padding:14px; font-size:16px; }
+  /* viewer */
+  #viewer { position:fixed; inset:0; z-index:30; background:#000; display:flex; flex-direction:column; }
+  #viewer .vbar { display:flex; align-items:center; gap:6px; padding:8px; background:#000c; }
+  #viewer .vbar b { flex:1; font-size:14px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #vbody { flex:1; display:flex; align-items:center; justify-content:center; overflow:auto; }
+  #vbody img, #vbody video { max-width:100%; max-height:100%; }
+  #vbody iframe { width:100%; height:100%; border:0; background:#fff; }
+  /* upload progress */
+  #prog { position:fixed; left:12px; right:12px; bottom:90px; z-index:25; background:#1a2236; border-radius:14px; padding:12px 14px; box-shadow:0 4px 20px #0008; }
+  #prog .bar { height:8px; background:#2e3a57; border-radius:4px; margin-top:8px; overflow:hidden; }
+  #prog .bar i { display:block; height:100%; width:0; background:var(--acc); transition:width .2s; }
+  #toast { position:fixed; left:50%; bottom:100px; transform:translateX(-50%); background:#000d; padding:10px 16px; border-radius:10px; font-size:14px; z-index:40; max-width:90%; text-align:center; }
+  #drop { position:fixed; inset:0; background:#2f7bff40; border:4px dashed var(--acc); z-index:50; pointer-events:none; }
+</style>
+</head>
+<body>
+<section id="login" class="hide">
+  <div style="font-size:54px">🌉</div>
+  <h1>Γέφυρα</h1>
+  <p id="loginTxt">Γράψε το PIN σου.</p>
+  <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12">
+  <button class="btn" id="loginBtn">Είσοδος</button>
+  <div id="loginErr"></div>
+</section>
+
+<section id="app" class="hide">
+  <header>
+    <div class="top">
+      <button class="ib" id="upBtn" title="Πίσω">←</button>
+      <b id="pcName">Γέφυρα</b>
+      <button class="ib" id="refBtn" title="Ανανέωση">⟳</button>
+      <button class="ib" id="outBtn" title="Αποσύνδεση">⏻</button>
+    </div>
+    <div id="places"></div>
+    <div id="crumb"></div>
+  </header>
+  <div id="list"></div>
+  <div id="fab">
+    <button id="mkBtn">＋ Φάκελος</button>
+    <button class="main" id="upload">⬆ Ανέβασμα εδώ</button>
+  </div>
+</section>
+
+<input type="file" id="files" multiple class="hide">
+<div id="viewer" class="hide"><div class="vbar"><button class="ib" id="vClose">✕</button><b id="vName"></b><button class="ib" id="vDl">⬇</button></div><div id="vbody"></div></div>
+<div id="prog" class="hide"><div id="progTxt"></div><div class="bar"><i id="progBar"></i></div></div>
+<div id="toast" class="hide"></div>
+<div id="drop" class="hide"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let cur = null, PLACES = [], SEP = '\\';
+
+function toast(t, ms = 2600) { const e = $('toast'); e.textContent = t; e.classList.remove('hide'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.add('hide'), ms); }
+async function api(url, body) {
+  const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch(url, opt); let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (r.status === 401) { showLogin(); throw new Error('Χρειάζεται σύνδεση'); }
+  if (!r.ok) throw new Error(j.error || ('Σφάλμα ' + r.status));
+  return j;
+}
+const q = p => encodeURIComponent(p);
+const fileUrl = (p, dl) => '/api/file?path=' + q(p) + (dl ? '&dl=1' : '');
+const join = (a, b) => a.endsWith(SEP) ? a + b : a + SEP + b;
+function size(n) { if (n < 1024) return n + ' B'; const u = ['KB', 'MB', 'GB', 'TB']; let i = -1; do { n /= 1024; i++; } while (n >= 1024 && i < 3); return n.toFixed(n < 10 ? 1 : 0) + ' ' + u[i]; }
+function when(t) { const d = new Date(t * 1000); return d.toLocaleDateString('el-GR') + ' ' + d.toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit' }); }
+function kind(n) { const e = n.split('.').pop().toLowerCase();
+  if (['jpg','jpeg','png','gif','webp','bmp','svg','avif'].includes(e)) return 'img';
+  if (['mp4','webm','mov','m4v','mkv'].includes(e)) return 'video';
+  if (['mp3','wav','ogg','m4a','aac','flac'].includes(e)) return 'audio';
+  if (e === 'pdf') return 'pdf'; if (['txt','md','csv','json','log'].includes(e)) return 'text'; return 'file'; }
+const ICON = { img: '🖼', video: '🎬', audio: '🎵', pdf: '📕', text: '📝', file: '📄' };
+
+// ---------- login ----------
+async function boot() {
+  const s = await api('/api/state');
+  $('pcName').textContent = s.pc || 'Γέφυρα';
+  if (s.loggedIn) return startApp();
+  showLogin(s);
+}
+function showLogin(s) {
+  $('app').classList.add('hide'); $('login').classList.remove('hide');
+  if (s && !s.pinSet) {
+    $('loginTxt').textContent = s.local ? 'Πρώτη φορά: διάλεξε ένα PIN (4–12 ψηφία). Με αυτό θα μπαίνεις από το κινητό.' : 'Το PIN ορίζεται πρώτα από τον ίδιο τον υπολογιστή.';
+    $('loginBtn').textContent = 'Ορισμός PIN'; $('loginBtn').dataset.setup = '1';
+  }
+  setTimeout(() => $('pin').focus(), 50);
+}
+async function doLogin() {
+  const pin = $('pin').value.trim(); if (!pin) return;
+  $('loginErr').textContent = '';
+  try { await api($('loginBtn').dataset.setup ? '/api/setup' : '/api/login', { pin }); $('pin').value = ''; startApp(); }
+  catch (e) { $('loginErr').textContent = e.message; $('pin').select(); }
+}
+$('loginBtn').onclick = doLogin;
+$('pin').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
+
+// ---------- browsing ----------
+async function startApp() {
+  $('login').classList.add('hide'); $('app').classList.remove('hide');
+  const j = await api('/api/places'); PLACES = j.places;
+  SEP = j.inbox.includes('\\') ? '\\' : '/';
+  const pl = $('places'); pl.innerHTML = '';
+  PLACES.forEach(p => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = p.icon + ' ' + p.label; b.onclick = () => go(p.path); b.dataset.path = p.path; pl.appendChild(b); });
+  let last = null; try { last = localStorage.getItem('gefyra.last'); } catch (e) {}
+  go(last || j.inbox).catch(() => go(j.inbox));
+}
+async function go(path) {
+  const j = await api('/api/list?path=' + q(path));
+  cur = j; try { localStorage.setItem('gefyra.last', j.path); } catch (e) {}
+  document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.path === j.path));
+  // breadcrumb
+  const parts = j.path.split(SEP).filter(Boolean), cr = $('crumb'); cr.innerHTML = '';
+  let acc = SEP === '/' ? '' : '';
+  parts.forEach((p, i) => { acc = i === 0 ? (SEP === '/' ? '/' + p : p + SEP) : join(acc, p);
+    const s = document.createElement('span'); const target = acc; s.textContent = (i ? ' › ' : '') + p; s.onclick = () => go(target); cr.appendChild(s); });
+  cr.scrollLeft = cr.scrollWidth;
+  $('upBtn').style.visibility = j.parent ? 'visible' : 'hidden';
+  const L = $('list'); L.innerHTML = '';
+  if (!j.items.length) { L.innerHTML = '<div class="empty">Ο φάκελος είναι άδειος.<br>Πάτα «Ανέβασμα εδώ» για να βάλεις αρχεία.</div>'; return; }
+  for (const it of j.items) {
+    const full = join(j.path, it.name), k = it.dir ? 'dir' : kind(it.name);
+    const row = document.createElement('div'); row.className = 'row';
+    const ic = document.createElement('div'); ic.className = 'ico';
+    if (k === 'img' && it.size < 15e6) { const im = new Image(); im.loading = 'lazy'; im.src = fileUrl(full); im.onerror = () => { ic.textContent = '🖼'; }; ic.appendChild(im); }
+    else ic.textContent = it.dir ? '📁' : ICON[k];
+    const m = document.createElement('div'); m.className = 'meta';
+    m.innerHTML = '<div class="nm"></div><div class="sub"></div>';
+    m.firstChild.textContent = it.name; m.lastChild.textContent = it.dir ? when(it.mtime) : size(it.size) + ' · ' + when(it.mtime);
+    const mb = document.createElement('button'); mb.className = 'more'; mb.textContent = '⋮';
+    mb.onclick = e => { e.stopPropagation(); menu(it, full); };
+    row.append(ic, m, mb);
+    row.onclick = () => it.dir ? go(full) : view(it, full);
+    L.appendChild(row);
+  }
+}
+$('upBtn').onclick = () => cur && cur.parent && go(cur.parent);
+$('refBtn').onclick = () => cur && go(cur.path);
+$('outBtn').onclick = async () => { await api('/api/logout', {}); location.reload(); };
+
+// ---------- viewer ----------
+function view(it, full) {
+  const k = kind(it.name);
+  if (k === 'file') { location.href = fileUrl(full, true); return; }
+  const b = $('vbody'); b.innerHTML = '';
+  if (k === 'img') { const im = new Image(); im.src = fileUrl(full); b.appendChild(im); }
+  else if (k === 'video' || k === 'audio') { const v = document.createElement(k); v.src = fileUrl(full); v.controls = true; v.autoplay = true; v.playsInline = true; b.appendChild(v); }
+  else { // pdf / text: open in a new tab (phone opens it with its PDF app, e.g. PDF Προβολή)
+    window.open(fileUrl(full), '_blank'); return; }
+  $('vName').textContent = it.name; $('vDl').onclick = () => location.href = fileUrl(full, true);
+  $('viewer').classList.remove('hide'); history.pushState({ v: 1 }, '');
+}
+function closeViewer() { $('vbody').innerHTML = ''; $('viewer').classList.add('hide'); }
+$('vClose').onclick = () => history.back();
+addEventListener('popstate', () => { if (!$('viewer').classList.contains('hide')) closeViewer(); });
+
+// ---------- sheets ----------
+function sheet(build) {
+  const sh = document.createElement('div'); sh.className = 'shade';
+  const s = document.createElement('div'); s.className = 'sheet'; sh.appendChild(s);
+  sh.onclick = e => { if (e.target === sh) sh.remove(); };
+  build(s, () => sh.remove()); document.body.appendChild(sh); return sh;
+}
+function opt(s, label, fn, cls) { const b = document.createElement('button'); b.className = 'opt ' + (cls || ''); b.textContent = label; b.onclick = fn; s.appendChild(b); }
+function ask(title, value, okText, cb) {
+  sheet((s, close) => {
+    s.innerHTML = '<h3></h3><input><div class="row2"><button class="ghost">Άκυρο</button><button class="btn">' + okText + '</button></div>';
+    s.querySelector('h3').textContent = title; const inp = s.querySelector('input'); inp.value = value;
+    s.querySelector('.ghost').onclick = close;
+    const ok = async () => { const v = inp.value.trim(); if (!v) return; try { await cb(v); close(); } catch (e) { toast(e.message); } };
+    s.querySelector('.btn').onclick = ok; inp.onkeydown = e => { if (e.key === 'Enter') ok(); };
+    setTimeout(() => { inp.focus(); const d = value.lastIndexOf('.'); inp.setSelectionRange(0, d > 0 ? d : value.length); }, 60);
+  });
+}
+function menu(it, full) {
+  sheet((s, close) => {
+    const h = document.createElement('h3'); h.textContent = (it.dir ? '📁 ' : '') + it.name; s.appendChild(h);
+    if (it.dir) opt(s, '📂 Άνοιγμα', () => { close(); go(full); });
+    else { opt(s, '👁 Προβολή', () => { close(); view(it, full); }); opt(s, '⬇ Λήψη στο κινητό', () => { close(); location.href = fileUrl(full, true); }); }
+    opt(s, '✏ Μετονομασία', () => { close(); ask('Νέο όνομα', it.name, 'Αποθήκευση', async v => { await api('/api/rename', { path: full, name: v }); toast('Έγινε μετονομασία'); go(cur.path); }); });
+    opt(s, '🗑 Διαγραφή (στον Κάδο)', () => { close(); sheet((s2, c2) => {
+      s2.innerHTML = '<h3></h3><p style="color:#9aa6bf;margin:0 0 14px">Θα πάει στον Κάδο Ανακύκλωσης του υπολογιστή.</p><div class="row2"><button class="ghost">Άκυρο</button><button class="btn" style="background:#e63946">Διαγραφή</button></div>';
+      s2.querySelector('h3').textContent = 'Διαγραφή «' + it.name + '»;'; s2.querySelector('.ghost').onclick = c2;
+      s2.querySelector('.btn').onclick = async () => { try { await api('/api/delete', { path: full }); c2(); toast('Πήγε στον Κάδο'); go(cur.path); } catch (e) { toast(e.message); } };
+    }); }, 'danger');
+  });
+}
+$('mkBtn').onclick = () => ask('Όνομα νέου φακέλου', 'Νέος φάκελος', 'Δημιουργία', async v => { await api('/api/mkdir', { path: cur.path, name: v }); go(cur.path); });
+
+// ---------- upload ----------
+$('upload').onclick = () => $('files').click();
+$('files').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) upload(f); };
+function upload(files) {
+  const target = cur.path, total = files.reduce((a, f) => a + f.size, 0);
+  const fd = new FormData(); files.forEach(f => fd.append('files', f, f.name));
+  const x = new XMLHttpRequest(); x.open('POST', '/api/upload?path=' + q(target));
+  $('prog').classList.remove('hide'); $('progBar').style.width = '0';
+  $('progTxt').textContent = 'Ανεβαίνουν ' + files.length + ' αρχεία (' + size(total) + ')…';
+  x.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded / e.total * 100); $('progBar').style.width = p + '%'; $('progTxt').textContent = 'Ανέβασμα ' + p + '% · ' + size(e.loaded) + ' / ' + size(e.total); } };
+  x.onload = () => { $('prog').classList.add('hide');
+    if (x.status === 200) { const j = JSON.parse(x.responseText); toast('✓ Ανέβηκαν ' + j.saved.length + ' αρχεία'); if (cur.path === target) go(target); }
+    else { let m = 'Σφάλμα ' + x.status; try { m = JSON.parse(x.responseText).error || m; } catch (e) {} toast(m, 4000); } };
+  x.onerror = () => { $('prog').classList.add('hide'); toast('Χάθηκε η σύνδεση με τον υπολογιστή', 4000); };
+  x.send(fd);
+}
+// drag & drop (when opened on a computer)
+let dn = 0;
+addEventListener('dragenter', e => { if (!cur) return; e.preventDefault(); dn++; $('drop').classList.remove('hide'); });
+addEventListener('dragleave', () => { if (--dn <= 0) { dn = 0; $('drop').classList.add('hide'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); dn = 0; $('drop').classList.add('hide'); const f = [...e.dataTransfer.files]; if (f.length && cur) upload(f); });
+
+boot().catch(e => { document.body.innerHTML = '<p style="padding:30px;text-align:center">Δεν βρέθηκε ο υπολογιστής.<br><br>' + e.message + '</p>'; });
+</script>
+</body>
+</html>

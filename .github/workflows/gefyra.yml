@@ -1,0 +1,47 @@
+name: Gefyra - build Windows program
+on:
+  push:
+    branches: [gefyra]
+  workflow_dispatch:
+concurrency:
+  group: gefyra
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: pip install pyinstaller==6.11.1 flask waitress send2trash pystray pillow
+      - name: Build Gefyra.exe
+        run: pyinstaller --onefile --noconsole --name Gefyra --icon icon.ico --add-data "index.html;." --add-data "icon.png;." --hidden-import pystray._win32 gefyra.py
+      - name: Test the real .exe on Windows
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\Gefyra.exe -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 2
+            try { $r = Invoke-RestMethod http://127.0.0.1:8765/api/state; $ok = $true; break } catch {}
+          }
+          if (-not $ok) { Get-Content "$env:APPDATA\Gefyra\gefyra.log" -ErrorAction SilentlyContinue; throw "Gefyra.exe did not answer" }
+          "STATE: " + ($r | ConvertTo-Json -Compress)
+          $html = (Invoke-WebRequest http://127.0.0.1:8765/ -UseBasicParsing).Content
+          if ($html -notmatch 'Γέφυρα') { throw "page missing" }
+          $s = Invoke-WebRequest http://127.0.0.1:8765/api/setup -Method Post -ContentType 'application/json' -Body '{"pin":"2580"}' -SessionVariable ws -UseBasicParsing
+          $pl = Invoke-RestMethod http://127.0.0.1:8765/api/places -WebSession $ws
+          "PLACES: " + (($pl.places | ForEach-Object { $_.label }) -join ', ')
+          $run = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).Gefyra
+          "AUTOSTART: $run"
+          if (-not $run) { throw "autostart not set" }
+          Stop-Process -Id $p.Id -Force
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release create "gefyra-${{ github.run_number }}" dist/Gefyra.exe --title "Γέφυρα ${{ github.run_number }}" --notes "Windows program, tested on windows-latest" --latest=false
