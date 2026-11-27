@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'gr.tkd.pdfprovoli'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'gr.tkd.pdfprovoli'
+        minSdk 24
+        targetSdk 35
+        versionCode Integer.parseInt(System.getenv('BUILD_NUM') ?: '1')
+        versionName "1.0." + (System.getenv('BUILD_NUM') ?: '1')
+    }
+    signingConfigs {
+        rel { storeFile file('pdfprovoli.jks'); storePassword 'pdfprovoli'; keyAlias 'pdfprovoli'; keyPassword 'pdfprovoli' }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.rel } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'androidx.webkit:webkit:1.12.1' }

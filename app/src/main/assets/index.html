@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0f1b33">
+<title>PDF Προβολή</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root { --bar:#0f1b33; --bg:#2a2f3a; --acc:#2f7bff; --txt:#fff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  #bar { position:fixed; top:0; left:0; right:0; height:56px; background:var(--bar);
+    display:flex; align-items:center; gap:6px; padding:0 8px; z-index:10;
+    box-shadow:0 2px 8px rgba(0,0,0,.4); }
+  #title { flex:1; min-width:0; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:0 4px; }
+  button { background:transparent; border:0; color:var(--txt); font-size:20px; min-width:42px; height:42px;
+    border-radius:10px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+  button:active, button:hover { background:rgba(255,255,255,.12); }
+  button.primary { background:var(--acc); font-size:15px; padding:0 14px; font-weight:600; }
+  #pageinfo { font-size:14px; opacity:.9; white-space:nowrap; padding:0 4px; }
+  #viewer { position:absolute; top:56px; left:0; right:0; bottom:0; overflow:auto;
+    -webkit-overflow-scrolling:touch; touch-action:pan-x pan-y; }
+  #pages { display:flex; flex-direction:column; align-items:center; gap:10px; padding:12px 0 40px;
+    transform-origin:0 0; min-width:100%; width:max-content; margin:0 auto; }
+  .page { background:#fff; box-shadow:0 2px 10px rgba(0,0,0,.5); position:relative; }
+  .page canvas { display:block; width:100%; height:100%; }
+  #empty { position:absolute; inset:56px 0 0 0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:18px; text-align:center; padding:20px; }
+  #empty h1 { font-size:22px; margin:0; font-weight:600; }
+  #empty p { margin:0; opacity:.7; font-size:14px; max-width:320px; line-height:1.5; }
+  #empty .big { font-size:17px; height:54px; padding:0 28px; border-radius:14px; }
+  #recent { width:100%; max-width:380px; }
+  #recent div { background:rgba(255,255,255,.07); margin:6px 0; padding:12px 14px; border-radius:10px;
+    text-align:left; font-size:14px; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #msg { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000c; padding:10px 16px;
+    border-radius:10px; font-size:14px; display:none; z-index:20; }
+  #drop { position:fixed; inset:0; background:rgba(47,123,255,.25); border:4px dashed var(--acc);
+    display:none; z-index:30; pointer-events:none; }
+  .hide { display:none !important; }
+  @media print { #bar,#empty,#msg { display:none !important; } #viewer { position:static; overflow:visible; }
+    #pages { transform:none !important; padding:0; gap:0; } .page { box-shadow:none; page-break-after:always; } }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="btnOpen" title="Άνοιγμα">📂</button>
+  <div id="title">PDF Προβολή</div>
+  <span id="pageinfo" class="hide"></span>
+  <button id="btnOut" class="hide" title="Σμίκρυνση">−</button>
+  <button id="btnIn" class="hide" title="Μεγέθυνση">+</button>
+  <button id="btnFit" class="hide" title="Προσαρμογή στο πλάτος">↔</button>
+  <button id="btnPrint" class="hide" title="Εκτύπωση">🖨</button>
+</div>
+<div id="viewer" class="hide"><div id="pages"></div></div>
+<div id="empty">
+  <h1>PDF Προβολή</h1>
+  <p>Απλό και καθαρό. Χωρίς διαφημίσεις, χωρίς παράθυρα.</p>
+  <button class="primary big" id="btnOpen2">Άνοιγμα PDF</button>
+  <div id="recent"></div>
+</div>
+<div id="msg"></div>
+<div id="drop"></div>
+<input type="file" id="file" accept="application/pdf,.pdf" class="hide">
+
+<script type="module">
+import * as pdfjsLib from './pdf.min.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
+
+const $ = id => document.getElementById(id);
+const viewer = $('viewer'), pagesEl = $('pages');
+let pdf = null, scale = 1, fitScale = 1, pageViews = [], renderObs = null, loadToken = 0;
+const DPR = Math.min(window.devicePixelRatio || 1, 3);
+
+function msg(t, ms = 2500) { const m = $('msg'); m.textContent = t; m.style.display = 'block';
+  clearTimeout(msg.t); msg.t = setTimeout(() => m.style.display = 'none', ms); }
+
+// ---------- recent files (only names + data in IndexedDB, last 5) ----------
+const DB = new Promise((res, rej) => { const r = indexedDB.open('pdfprovoli', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('recent', { keyPath: 'name' });
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function saveRecent(name, data) {
+  try { const db = await DB; const tx = db.transaction('recent', 'readwrite'); const st = tx.objectStore('recent');
+    st.put({ name, data, time: Date.now() });
+    const all = await new Promise(r => { const q = st.getAll(); q.onsuccess = () => r(q.result); });
+    all.sort((a, b) => b.time - a.time).slice(5).forEach(x => st.delete(x.name));
+  } catch (e) {}
+}
+async function listRecent() {
+  try { const db = await DB; return await new Promise(r => { const q = db.transaction('recent').objectStore('recent').getAll();
+    q.onsuccess = () => r(q.result.sort((a, b) => b.time - a.time)); q.onerror = () => r([]); }); } catch (e) { return []; }
+}
+async function showRecent() {
+  const list = await listRecent(), box = $('recent'); box.innerHTML = '';
+  if (list.length) { const h = document.createElement('p'); h.textContent = 'Πρόσφατα'; h.style.margin = '10px 0 4px'; box.appendChild(h); }
+  list.forEach(it => { const d = document.createElement('div'); d.textContent = '📄 ' + it.name;
+    d.onclick = () => openData(new Uint8Array(it.data), it.name, false); box.appendChild(d); });
+}
+
+// ---------- open ----------
+async function openFile(file) {
+  if (!file) return;
+  const buf = await file.arrayBuffer();
+  openData(new Uint8Array(buf), file.name || 'έγγραφο.pdf', true);
+}
+async function openData(bytes, name, remember) {
+  const token = ++loadToken;
+  if (remember) saveRecent(name, bytes.slice().buffer);
+  try {
+    if (pdf) { pdf.destroy(); pdf = null; }
+    pdf = await pdfjsLib.getDocument({ data: bytes, cMapUrl: './cmaps/', cMapPacked: true,
+      standardFontDataUrl: './standard_fonts/', isEvalSupported: false }).promise;
+  } catch (e) {
+    if (e && e.name === 'PasswordException') { msg('Το PDF έχει κωδικό — δεν υποστηρίζεται.'); }
+    else msg('Δεν άνοιξε το αρχείο. Είναι σίγουρα PDF;');
+    return;
+  }
+  if (token !== loadToken) return;
+  document.title = name; $('title').textContent = name;
+  $('empty').classList.add('hide'); viewer.classList.remove('hide');
+  ['pageinfo', 'btnOut', 'btnIn', 'btnFit', 'btnPrint'].forEach(i => $(i).classList.remove('hide'));
+  await buildPages();
+}
+
+async function buildPages() {
+  pagesEl.innerHTML = ''; pageViews = [];
+  if (renderObs) renderObs.disconnect();
+  const first = await pdf.getPage(1);
+  const vp1 = first.getViewport({ scale: 1 });
+  fitScale = Math.min(Math.min(viewer.clientWidth - 16, 900) / vp1.width, 3);
+  scale = fitScale;
+  renderObs = new IntersectionObserver(ents => ents.forEach(e => {
+    const pv = pageViews[+e.target.dataset.i];
+    if (e.isIntersecting) renderPage(pv); else if (pv.rendered && Math.abs(pv.i - currentPage() + 1) > 6) unrender(pv);
+  }), { root: viewer, rootMargin: '1200px 0px' });
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = i === 1 ? first : await pdf.getPage(i);
+    const base = page.getViewport({ scale: 1 });
+    const div = document.createElement('div'); div.className = 'page'; div.dataset.i = i - 1;
+    pagesEl.appendChild(div);
+    const pv = { i: i - 1, page, base, div, rendered: 0, task: null };
+    pageViews.push(pv); sizePage(pv); renderObs.observe(div);
+  }
+  updateInfo();
+}
+function sizePage(pv) { pv.div.style.width = Math.floor(pv.base.width * scale) + 'px';
+  pv.div.style.height = Math.floor(pv.base.height * scale) + 'px'; }
+function unrender(pv) { if (pv.task) pv.task.cancel(); pv.div.innerHTML = ''; pv.rendered = 0; }
+async function renderPage(pv) {
+  if (pv.rendered === scale) return;
+  if (pv.task) { try { pv.task.cancel(); } catch (e) {} }
+  const s = scale, vp = pv.page.getViewport({ scale: s * DPR });
+  // keep big pages within memory limits on phones
+  const maxPx = 16e6, k = Math.min(1, Math.sqrt(maxPx / (vp.width * vp.height)));
+  const v = k < 1 ? pv.page.getViewport({ scale: s * DPR * k }) : vp;
+  const c = document.createElement('canvas'); c.width = Math.floor(v.width); c.height = Math.floor(v.height);
+  pv.task = pv.page.render({ canvasContext: c.getContext('2d'), viewport: v });
+  try { await pv.task.promise; } catch (e) { return; }
+  pv.task = null; pv.rendered = s; pv.div.innerHTML = ''; pv.div.appendChild(c);
+}
+
+function currentPage() {
+  const mid = viewer.scrollTop + viewer.clientHeight / 3;
+  let n = 1; for (const pv of pageViews) { if (pv.div.offsetTop <= mid) n = pv.i + 1; else break; } return n;
+}
+function updateInfo() { if (pdf) $('pageinfo').textContent = currentPage() + ' / ' + pdf.numPages; }
+viewer.addEventListener('scroll', () => { cancelAnimationFrame(updateInfo.r); updateInfo.r = requestAnimationFrame(updateInfo); });
+
+// ---------- zoom ----------
+function setScale(ns, cx = viewer.clientWidth / 2, cy = viewer.clientHeight / 2) {
+  ns = Math.max(0.25, Math.min(6, ns)); if (!pdf || Math.abs(ns - scale) < 0.001) return;
+  const r = ns / scale, sx = viewer.scrollLeft, sy = viewer.scrollTop;
+  scale = ns; pageViews.forEach(sizePage);
+  viewer.scrollLeft = (sx + cx) * r - cx; viewer.scrollTop = (sy + cy) * r - cy;
+  clearTimeout(setScale.t); setScale.t = setTimeout(rerenderVisible, 120);
+}
+function rerenderVisible() {
+  const top = viewer.scrollTop - 1200, bot = viewer.scrollTop + viewer.clientHeight + 1200;
+  pageViews.forEach(pv => { const t = pv.div.offsetTop, b = t + pv.div.offsetHeight;
+    if (b > top && t < bot) renderPage(pv); else if (pv.rendered) unrender(pv); });
+}
+$('btnIn').onclick = () => setScale(scale * 1.25);
+$('btnOut').onclick = () => setScale(scale / 1.25);
+$('btnFit').onclick = () => setScale(fitScale);
+// ctrl + mouse wheel on PC
+viewer.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault();
+  const r = viewer.getBoundingClientRect(); setScale(scale * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+// pinch on phone: live CSS preview, real re-render at the end
+let pinch = null;
+const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+viewer.addEventListener('touchstart', e => { if (e.touches.length === 2 && pdf) {
+  const r = viewer.getBoundingClientRect();
+  pinch = { d: dist(e.touches), s: scale, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left,
+    cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top, f: 1 };
+  pagesEl.style.transformOrigin = (viewer.scrollLeft + pinch.cx) + 'px ' + (viewer.scrollTop + pinch.cy) + 'px';
+} }, { passive: true });
+viewer.addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { e.preventDefault();
+  pinch.f = Math.max(0.25 / pinch.s, Math.min(6 / pinch.s, dist(e.touches) / pinch.d));
+  pagesEl.style.transform = 'scale(' + pinch.f + ')'; } }, { passive: false });
+viewer.addEventListener('touchend', e => { if (pinch && e.touches.length < 2) {
+  const p = pinch; pinch = null; pagesEl.style.transform = ''; setScale(p.s * p.f, p.cx, p.cy); } });
+
+// keyboard on PC
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); $('file').click(); }
+  if (!pdf) return;
+  if ((e.ctrlKey || e.metaKey) && (e.key === '+' || e.key === '=')) { e.preventDefault(); setScale(scale * 1.25); }
+  if ((e.ctrlKey || e.metaKey) && e.key === '-') { e.preventDefault(); setScale(scale / 1.25); }
+  if ((e.ctrlKey || e.metaKey) && e.key === '0') { e.preventDefault(); setScale(fitScale); }
+});
+
+// ---------- print: render all pages first ----------
+$('btnPrint').onclick = async () => {
+  msg('Ετοιμάζω την εκτύπωση…', 60000);
+  for (const pv of pageViews) await renderPage(pv);
+  $('msg').style.display = 'none'; if (window.Android) Android.print(); else window.print();
+};
+
+// ---------- open buttons / drag & drop ----------
+$('btnOpen').onclick = $('btnOpen2').onclick = () => $('file').click();
+$('file').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+let dragN = 0;
+addEventListener('dragenter', e => { e.preventDefault(); dragN++; $('drop').style.display = 'block'; });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').style.display = 'none'; } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('drop').style.display = 'none';
+  const f = [...e.dataTransfer.files].find(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)); if (f) openFile(f); });
+
+// ---------- opened from Windows ("Open with") ----------
+if ('launchQueue' in window) launchQueue.setConsumer(async p => { if (p.files && p.files.length) openFile(await p.files[0].getFile()); });
+
+// ---------- opened from Android "Share" ----------
+if (location.search.includes('shared=1')) {
+  history.replaceState(null, '', './');
+  caches.open('shared').then(async c => { const r = await c.match('/shared-pdf');
+    if (r) { const name = decodeURIComponent(r.headers.get('X-Name') || 'έγγραφο.pdf');
+      openData(new Uint8Array(await r.arrayBuffer()), name, true); c.delete('/shared-pdf'); } });
+}
+
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!pdf) return;
+  const vp1 = pageViews[0].base; const wasFit = Math.abs(scale - fitScale) < 0.001;
+  fitScale = Math.min(Math.min(viewer.clientWidth - 16, 900) / vp1.width, 3); if (wasFit) setScale(fitScale); }, 200); });
+
+showRecent();
+// ---------- opened from Android ("Άνοιγμα με" / "Κοινοποίηση") ----------
+let lastIncoming = 0;
+window.openIncoming = async () => {
+  if (!window.Android) return;
+  const id = Android.pendingId(); if (!id || id === lastIncoming) return; lastIncoming = id;
+  try { const r = await fetch('/incoming/file.pdf?id=' + id, { cache: 'no-store' });
+    if (!r.ok) throw 0; openData(new Uint8Array(await r.arrayBuffer()), Android.pendingName(), true);
+  } catch (e) { msg('Δεν μπόρεσα να διαβάσω το αρχείο.'); }
+};
+openIncoming();
+</script>
+</body>
+</html>

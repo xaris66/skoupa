@@ -1,0 +1,7 @@
+build/
+.gradle/
+app/build/
+app/pdfprovoli.jks
+app/src/main/assets/pdf*.mjs
+app/src/main/assets/cmaps/
+app/src/main/assets/standard_fonts/
