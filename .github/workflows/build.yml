@@ -54,7 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk PDF-Provoli.apk
-          gh release create "pdf-provoli-${{ github.run_number }}" PDF-Provoli.apk --title "PDF Προβολή 1.0.${{ github.run_number }}" --notes "BUILD OK" --latest=false
+          gh release create "pdf-provoli-${{ github.run_number }}" PDF-Provoli.apk --title "PDF Προβολή 1.1.${{ github.run_number }}" --notes "BUILD OK" --latest=false
       - name: Report failure
         if: steps.build.outputs.rc != '0'
         env:

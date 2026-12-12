@@ -167,6 +167,14 @@ public class MainActivity extends Activity {
         fileCb = null;
     }
 
+    @Override
+    public void onBackPressed() {
+        // first "back" closes the search bar; otherwise normal back
+        web.evaluateJavascript("(window.onBack && window.onBack()) ? 1 : 0", v -> {
+            if (!"1".equals(v)) MainActivity.super.onBackPressed();
+        });
+    }
+
     private class Bridge {
         @JavascriptInterface public int pendingId() { return pending == null ? 0 : pendingId; }
         @JavascriptInterface public String pendingName() { return pendingName; }

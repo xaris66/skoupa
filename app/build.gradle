@@ -6,8 +6,8 @@ android {
         applicationId 'gr.tkd.pdfprovoli'
         minSdk 24
         targetSdk 35
-        versionCode Integer.parseInt(System.getenv('BUILD_NUM') ?: '1')
-        versionName "1.0." + (System.getenv('BUILD_NUM') ?: '1')
+        versionCode 100 + Integer.parseInt(System.getenv('BUILD_NUM') ?: '1')
+        versionName "1.1." + (System.getenv('BUILD_NUM') ?: '1')
     }
     signingConfigs {
         rel { storeFile file('pdfprovoli.jks'); storePassword 'pdfprovoli'; keyAlias 'pdfprovoli'; keyPassword 'pdfprovoli' }

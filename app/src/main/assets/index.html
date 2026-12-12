@@ -40,7 +40,17 @@
   #drop { position:fixed; inset:0; background:rgba(47,123,255,.25); border:4px dashed var(--acc);
     display:none; z-index:30; pointer-events:none; }
   .hide { display:none !important; }
-  @media print { #bar,#empty,#msg { display:none !important; } #viewer { position:static; overflow:visible; }
+  /* ---- search ---- */
+  #sbar { position:fixed; top:56px; left:0; right:0; height:52px; background:#16254a; display:flex;
+    align-items:center; gap:4px; padding:0 6px; z-index:9; box-shadow:0 2px 8px rgba(0,0,0,.35); }
+  #sq { flex:1; min-width:0; height:38px; border-radius:10px; border:0; padding:0 12px; font-size:16px;
+    background:#fff; color:#111; outline:none; }
+  #scount { font-size:13px; opacity:.9; white-space:nowrap; min-width:52px; text-align:center; }
+  body.searching #viewer { top:108px; }
+  .hl { position:absolute; inset:0; pointer-events:none; }
+  .hl i { position:absolute; background:rgba(255,214,0,.45); border-radius:2px; mix-blend-mode:multiply; }
+  .hl i.cur { background:rgba(255,120,0,.65); outline:2px solid #ff6a00; }
+  @media print { #bar,#sbar,#empty,#msg,.hl { display:none !important; } #viewer { position:static; overflow:visible; }
     #pages { transform:none !important; padding:0; gap:0; } .page { box-shadow:none; page-break-after:always; } }
 </style>
 </head>
@@ -49,10 +59,18 @@
   <button id="btnOpen" title="Άνοιγμα">📂</button>
   <div id="title">PDF Προβολή</div>
   <span id="pageinfo" class="hide"></span>
+  <button id="btnFind" class="hide" title="Εύρεση (Ctrl+F)">🔍</button>
   <button id="btnOut" class="hide" title="Σμίκρυνση">−</button>
   <button id="btnIn" class="hide" title="Μεγέθυνση">+</button>
   <button id="btnFit" class="hide" title="Προσαρμογή στο πλάτος">↔</button>
   <button id="btnPrint" class="hide" title="Εκτύπωση">🖨</button>
+</div>
+<div id="sbar" class="hide">
+  <input id="sq" type="search" placeholder="Εύρεση στο PDF…" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false">
+  <span id="scount"></span>
+  <button id="sPrev" title="Προηγούμενο">▲</button>
+  <button id="sNext" title="Επόμενο">▼</button>
+  <button id="sClose" title="Κλείσιμο">✕</button>
 </div>
 <div id="viewer" class="hide"><div id="pages"></div></div>
 <div id="empty">
@@ -118,9 +136,10 @@ async function openData(bytes, name, remember) {
     return;
   }
   if (token !== loadToken) return;
+  resetSearch();
   document.title = name; $('title').textContent = name;
   $('empty').classList.add('hide'); viewer.classList.remove('hide');
-  ['pageinfo', 'btnOut', 'btnIn', 'btnFit', 'btnPrint'].forEach(i => $(i).classList.remove('hide'));
+  ['pageinfo', 'btnFind', 'btnOut', 'btnIn', 'btnFit', 'btnPrint'].forEach(i => $(i).classList.remove('hide'));
   await buildPages();
 }
 
@@ -140,14 +159,15 @@ async function buildPages() {
     const base = page.getViewport({ scale: 1 });
     const div = document.createElement('div'); div.className = 'page'; div.dataset.i = i - 1;
     pagesEl.appendChild(div);
-    const pv = { i: i - 1, page, base, div, rendered: 0, task: null };
+    const hl = document.createElement('div'); hl.className = 'hl'; div.appendChild(hl);
+    const pv = { i: i - 1, page, base, div, hl, rendered: 0, task: null };
     pageViews.push(pv); sizePage(pv); renderObs.observe(div);
   }
   updateInfo();
 }
 function sizePage(pv) { pv.div.style.width = Math.floor(pv.base.width * scale) + 'px';
   pv.div.style.height = Math.floor(pv.base.height * scale) + 'px'; }
-function unrender(pv) { if (pv.task) pv.task.cancel(); pv.div.innerHTML = ''; pv.rendered = 0; }
+function unrender(pv) { if (pv.task) pv.task.cancel(); const c = pv.div.querySelector('canvas'); if (c) c.remove(); pv.rendered = 0; }
 async function renderPage(pv) {
   if (pv.rendered === scale) return;
   if (pv.task) { try { pv.task.cancel(); } catch (e) {} }
@@ -158,7 +178,8 @@ async function renderPage(pv) {
   const c = document.createElement('canvas'); c.width = Math.floor(v.width); c.height = Math.floor(v.height);
   pv.task = pv.page.render({ canvasContext: c.getContext('2d'), viewport: v });
   try { await pv.task.promise; } catch (e) { return; }
-  pv.task = null; pv.rendered = s; pv.div.innerHTML = ''; pv.div.appendChild(c);
+  pv.task = null; pv.rendered = s;
+  const old = pv.div.querySelector('canvas'); if (old) old.remove(); pv.div.insertBefore(c, pv.div.firstChild);
 }
 
 function currentPage() {
@@ -210,6 +231,125 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (e.key === '+' || e.key === '=')) { e.preventDefault(); setScale(scale * 1.25); }
   if ((e.ctrlKey || e.metaKey) && e.key === '-') { e.preventDefault(); setScale(scale / 1.25); }
   if ((e.ctrlKey || e.metaKey) && e.key === '0') { e.preventDefault(); setScale(fitScale); }
+});
+
+// ---------- search (Εύρεση) ----------
+// Greek-friendly: no difference between capitals/small, with/without accents, ς/σ.
+const nch = ch => { let s = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (s.length !== 1) { s = ch.toLowerCase(); if (s.length !== 1) s = ch; } return s === 'ς' ? 'σ' : s; };
+const norm = str => { let o = ''; for (let i = 0; i < str.length; i++) o += nch(str[i]); return o; };
+let texts = null, textsP = null, sTok = 0, matches = [], cur = -1, lastQ = '';
+const sq = $('sq');
+
+function getTexts() {           // text of every page, read once per file
+  if (textsP) return textsP;
+  const doc = pdf, out = [];
+  textsP = (async () => {
+    for (let i = 0; i < pageViews.length; i++) {
+      if (doc !== pdf) throw 0;
+      let tc; try { tc = await pageViews[i].page.getTextContent(); } catch (e) { tc = { items: [] }; }
+      let t = ''; const segs = [];
+      for (const it of tc.items) {
+        if (typeof it.str !== 'string') continue;
+        if (it.str.length) { segs.push({ s: t.length, e: t.length + it.str.length, it }); t += norm(it.str); }
+        if (it.hasEOL) t += ' ';
+      }
+      out.push({ t, segs });
+      if (pageViews.length > 20 && i % 10 === 9) $('scount').textContent = Math.round(100 * (i + 1) / pageViews.length) + '%';
+    }
+    texts = out; return out;
+  })();
+  return textsP;
+}
+
+function rectsFor(pv, segs, ms, me) {
+  const r = [];
+  for (const g of segs) {
+    if (g.e <= ms || g.s >= me) continue;
+    const it = g.it, len = it.str.length, tx = it.transform;
+    const a = Math.max(ms, g.s) - g.s, b = Math.min(me, g.e) - g.s;
+    const h = Math.hypot(tx[2], tx[3]) || it.height || 10;
+    const x0 = tx[4] + it.width * a / len, x1 = tx[4] + it.width * b / len;
+    const v = pv.base.convertToViewportRectangle([x0, tx[5] - h * 0.22, x1, tx[5] + h * 0.9]);
+    const L = Math.min(v[0], v[2]), T = Math.min(v[1], v[3]), W = Math.abs(v[2] - v[0]), H = Math.abs(v[3] - v[1]);
+    r.push([L / pv.base.width, T / pv.base.height, W / pv.base.width, H / pv.base.height]);
+  }
+  return r;
+}
+
+function clearHL() { pageViews.forEach(pv => pv.hl.innerHTML = ''); matches = []; cur = -1; }
+
+async function runSearch(q) {
+  const tok = ++sTok; lastQ = q;
+  const nq = norm(q.trim());
+  clearHL();
+  if (!nq) { $('scount').textContent = ''; return; }
+  $('scount').textContent = '…';
+  let tx; try { tx = await getTexts(); } catch (e) { return; }
+  if (tok !== sTok) return;
+  const re = new RegExp(nq.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*'), 'g');
+  tx.forEach((p, i) => {
+    const pv = pageViews[i]; re.lastIndex = 0; let m;
+    while ((m = re.exec(p.t))) {
+      if (!m[0].length) { re.lastIndex++; continue; }
+      const els = rectsFor(pv, p.segs, m.index, m.index + m[0].length).map(([l, t, w, h]) => {
+        const e = document.createElement('i');
+        e.style.left = (l * 100) + '%'; e.style.top = (t * 100) + '%';
+        e.style.width = (w * 100) + '%'; e.style.height = (h * 100) + '%';
+        pv.hl.appendChild(e); return e; });
+      if (els.length) matches.push({ p: i, els });
+    }
+  });
+  if (!matches.length) {
+    $('scount').textContent = '0';
+    if (!tx.some(p => p.t.trim())) msg('Αυτό το PDF είναι σκαναρισμένη εικόνα — δεν έχει κείμενο για αναζήτηση.', 4000);
+    else msg('Δεν βρέθηκε: «' + q.trim() + '»');
+    return;
+  }
+  const here = currentPage() - 1;
+  const first = matches.findIndex(m => m.p >= here);
+  go(first < 0 ? 0 : first);
+}
+
+function go(k) {
+  if (!matches.length) return;
+  if (cur >= 0) matches[cur].els.forEach(e => e.classList.remove('cur'));
+  cur = (k + matches.length) % matches.length;
+  const m = matches[cur]; m.els.forEach(e => e.classList.add('cur'));
+  $('scount').textContent = (cur + 1) + ' / ' + matches.length;
+  const pv = pageViews[m.p], e = m.els[0];
+  const top = pv.div.offsetTop + e.offsetTop, left = pv.div.offsetLeft + e.offsetLeft;
+  const st = { top: Math.max(0, top - viewer.clientHeight * 0.35) };
+  if (left < viewer.scrollLeft || left + e.offsetWidth > viewer.scrollLeft + viewer.clientWidth)
+    st.left = Math.max(0, left - viewer.clientWidth / 2 + e.offsetWidth / 2);
+  viewer.scrollTo(st);
+}
+
+function openSearch() {
+  if (!pdf) return;
+  $('sbar').classList.remove('hide'); document.body.classList.add('searching');
+  sq.focus(); sq.select();
+}
+function closeSearch() {
+  sTok++; $('sbar').classList.add('hide'); document.body.classList.remove('searching');
+  clearHL(); $('scount').textContent = ''; lastQ = ''; sq.blur();
+}
+function resetSearch() { closeSearch(); sq.value = ''; texts = null; textsP = null; }
+
+window.onBack = () => { if ($('sbar').classList.contains('hide')) return false; closeSearch(); return true; };
+$('btnFind').onclick = () => $('sbar').classList.contains('hide') ? openSearch() : closeSearch();
+$('sClose').onclick = closeSearch;
+$('sNext').onclick = () => (sq.value !== lastQ ? runSearch(sq.value) : go(cur + 1));
+$('sPrev').onclick = () => (sq.value !== lastQ ? runSearch(sq.value) : go(cur - 1));
+let sT; sq.addEventListener('input', () => { clearTimeout(sT); sT = setTimeout(() => runSearch(sq.value), 350); });
+sq.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(sT);
+    if (sq.value !== lastQ) runSearch(sq.value); else go(cur + (e.shiftKey ? -1 : 1)); }
+  if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && pdf) { e.preventDefault(); openSearch(); }
+  else if (e.key === 'F3' && pdf) { e.preventDefault(); go(cur + (e.shiftKey ? -1 : 1)); }
 });
 
 // ---------- print: render all pages first ----------
